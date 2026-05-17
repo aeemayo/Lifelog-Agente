@@ -1,6 +1,9 @@
 # MongoDB MCP Setup
 
-This project uses MongoDB MCP as a local developer tool for inspecting Atlas data from VS Code Copilot or another MCP-capable client. It is not part of the Flask app runtime.
+This project uses MongoDB MCP in two ways:
+
+- As a local developer tool for inspecting Atlas data from VS Code Copilot or another MCP-capable client.
+- As the hackathon partner integration path for Dialogflow fulfillment: Dialogflow calls `/dialogflow/webhook`, and the webhook calls MongoDB through the MongoDB MCP server.
 
 ## Start the Server
 
@@ -11,6 +14,47 @@ This project uses MongoDB MCP as a local developer tool for inspecting Atlas dat
 5. Run `MongoDB: Get MCP Server Config`.
 
 The generated config includes a local URL and may include an authorization token. Treat it like a local secret.
+
+## Configure the Flask Runtime
+
+Copy the generated local MCP URL and authorization header into `.env`:
+
+```env
+MONGODB_MCP_URL=http://127.0.0.1:PORT/mcp
+MONGODB_MCP_AUTHORIZATION="Bearer TOKEN_FROM_MONGODB_EXTENSION"
+```
+
+For production or a hosted demo, use a remotely hosted MongoDB MCP server URL instead of `127.0.0.1`.
+
+During local development, if `MONGODB_MCP_URL` is blank, the Flask app will try to read `.vscode/mcp.json`. This is only a convenience for local demos.
+
+Verify the app can reach the MCP server:
+
+```bash
+curl http://localhost:5000/mcp/health
+```
+
+## Connect Dialogflow
+
+In Dialogflow ES:
+
+1. Open **Fulfillment**.
+2. Enable **Webhook**.
+3. Set the webhook URL to your hosted Flask endpoint:
+
+```text
+https://YOUR_APP_HOST/dialogflow/webhook
+```
+
+For local testing, expose Flask with a tunnel such as ngrok or Cloudflare Tunnel, then use the public tunnel URL.
+
+4. Enable webhook fulfillment for your LifeLog intents, such as logging a daily entry or generating a weekly review.
+
+This gives the required path:
+
+```text
+User -> Dialogflow Agent -> Flask Fulfillment Webhook -> MongoDB MCP Server -> MongoDB Atlas
+```
 
 ## Configure VS Code
 
@@ -49,5 +93,7 @@ Use the mongodb MCP server to show the latest 5 documents from lifelog_db.logs.
 ## Safety Notes
 
 - Prefer a read-only MongoDB user for MCP exploration.
+- Use a separate MongoDB user with write permissions only if the MCP path needs to insert logs.
+- If the MCP server only lists read tools such as `find` and `aggregate`, weekly reviews work but daily log insertion through MCP will not. Start MongoDB MCP without read-only mode and with a write-capable MongoDB user to expose write tools such as `insert-one` or `insert-many`.
 - Do not commit `.vscode/mcp.json`, `mongodb-mcp-config.json`, Atlas connection strings, or service-account JSON files.
 - The local MCP port can change when the MongoDB extension restarts. If MCP stops connecting, rerun `MongoDB: Get MCP Server Config` and update `.vscode/mcp.json`.
