@@ -30,6 +30,10 @@ Try these in the chat UI once the app is running:
 - "How has my week been so far?"
 - "Generate my weekly review."
 
+## MongoDB MCP
+
+For local database inspection through VS Code Copilot or another MCP client, see [docs/MONGODB_MCP.md](docs/MONGODB_MCP.md).
+
 ## License
 
 MIT
