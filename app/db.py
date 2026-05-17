@@ -2,6 +2,11 @@ from pymongo import MongoClient
 from datetime import datetime, timedelta
 from app.config import MONGODB_DB_NAME, MONGODB_URI
 
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
 _client = None
 
 def get_db():
@@ -9,7 +14,10 @@ def get_db():
     if _client is None:
         if not MONGODB_URI:
             raise ValueError("MONGODB_URI is not set")
-        _client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
+        options = {"serverSelectionTimeoutMS": 5000}
+        if certifi is not None:
+            options["tlsCAFile"] = certifi.where()
+        _client = MongoClient(MONGODB_URI, **options)
     return _client[MONGODB_DB_NAME]
 
 def insert_log(user_id, log_data):
