@@ -2,3 +2,5 @@
 .venv/
 __pycache__/
 *.py[cod]
+*-*.json
+service-account*.json
