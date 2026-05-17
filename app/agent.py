@@ -9,13 +9,17 @@ from app.config import (
 
 try:
     import google.auth
+    from google.auth.exceptions import GoogleAuthError, TransportError
     from google.auth.transport.requests import Request as GoogleAuthRequest
 except ImportError:
     google = None
+    GoogleAuthError = None
+    TransportError = None
     GoogleAuthRequest = None
 
 _DIALOGFLOW_SCOPE = "https://www.googleapis.com/auth/dialogflow"
 _DIALOGFLOW_API_ROOT = "https://dialogflow.googleapis.com/v2"
+_MAX_ERROR_DETAIL_LENGTH = 240
 
 def _extract_text(data):
     if isinstance(data, str):
@@ -86,11 +90,18 @@ def _dialogflow_headers():
     try:
         credentials, _ = google.auth.default(scopes=[_DIALOGFLOW_SCOPE])
         credentials.refresh(GoogleAuthRequest())
-    except Exception:
+    except TransportError as e:
+        print(f"Dialogflow credential refresh transport error: {e}")
+        return None, "Error: Could not reach Google OAuth to refresh Dialogflow credentials."
+    except GoogleAuthError as e:
+        print(f"Dialogflow credential error: {e}")
         return None, (
             "Error: Dialogflow credentials are not configured. "
             "Set GOOGLE_APPLICATION_CREDENTIALS to a service-account JSON file."
         )
+    except Exception as e:
+        print(f"Unexpected Dialogflow credential error: {e}")
+        return None, "Error: Could not load Dialogflow credentials."
 
     headers["Authorization"] = f"Bearer {credentials.token}"
     return headers, None
@@ -133,7 +144,28 @@ def send_message(user_id, message, session_id):
         
     except requests.exceptions.Timeout:
         return "Agent connection error: Agent request timed out."
-    except requests.exceptions.RequestException:
+    except requests.exceptions.HTTPError as e:
+        return _http_error_message(e.response)
+    except requests.exceptions.RequestException as e:
+        print(f"Dialogflow connection error: {e}")
         return "Agent connection error: Unable to reach the agent service."
     except ValueError:
         return "Agent connection error: Agent returned invalid JSON."
+
+
+def _http_error_message(response):
+    if response is None:
+        return "Agent connection error: Dialogflow returned an HTTP error."
+
+    detail = ""
+    try:
+        payload = response.json()
+        detail = payload.get("error", {}).get("message", "")
+    except ValueError:
+        detail = response.text.strip()
+
+    if detail:
+        detail = " ".join(detail.split())[:_MAX_ERROR_DETAIL_LENGTH]
+        return f"Agent connection error: Dialogflow returned {response.status_code}: {detail}"
+
+    return f"Agent connection error: Dialogflow returned HTTP {response.status_code}."
