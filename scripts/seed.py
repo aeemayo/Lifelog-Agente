@@ -12,6 +12,10 @@ from app.config import DEFAULT_USER_ID
 USER_ID = DEFAULT_USER_ID
 
 def seed_data():
+    if os.getenv("SEED_CONFIRM") != "lifelog-dev-seed":
+        print("Refusing to seed without SEED_CONFIRM=lifelog-dev-seed")
+        return
+
     try:
         db = get_db()
     except Exception as e:

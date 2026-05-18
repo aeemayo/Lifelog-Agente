@@ -1,7 +1,12 @@
 import json
+from collections import OrderedDict
 
 import requests
-from app.config import AGENT_TIMEOUT_SECONDS, VERTEX_AGENT_ENGINE_QUERY_URL
+from app.config import (
+    AGENT_TIMEOUT_SECONDS,
+    VERTEX_AGENT_ENGINE_QUERY_URL,
+    VERTEX_SESSION_CACHE_MAX,
+)
 
 try:
     import google.auth
@@ -14,8 +19,7 @@ except ImportError:
     GoogleAuthRequest = None
 
 _CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
-_MAX_ERROR_DETAIL_LENGTH = 240
-_vertex_sessions = {}
+_vertex_sessions = OrderedDict()
 
 
 def send_message(user_id, message, session_id):
@@ -45,6 +49,7 @@ def send_message(user_id, message, session_id):
     except requests.exceptions.Timeout:
         return "Agent connection error: Vertex Agent Engine request timed out."
     except requests.exceptions.HTTPError as e:
+        _log_http_error(e.response)
         return _http_error_message(e.response)
     except requests.exceptions.RequestException as e:
         print(f"Vertex Agent Engine connection error: {e}")
@@ -94,7 +99,9 @@ def _vertex_payload(user_id, message, session_id):
 def _vertex_session_for(user_id, browser_session_id, headers):
     cache_key = (user_id, browser_session_id)
     if cache_key in _vertex_sessions:
-        return _vertex_sessions[cache_key]
+        session_id = _vertex_sessions.pop(cache_key)
+        _vertex_sessions[cache_key] = session_id
+        return session_id
 
     response = requests.post(
         _vertex_sessions_url(),
@@ -113,6 +120,8 @@ def _vertex_session_for(user_id, browser_session_id, headers):
         raise ValueError("Vertex Agent Engine did not return a session id.")
 
     _vertex_sessions[cache_key] = session_id
+    while len(_vertex_sessions) > VERTEX_SESSION_CACHE_MAX:
+        _vertex_sessions.popitem(last=False)
     return session_id
 
 
@@ -238,9 +247,12 @@ def _iter_json_objects(text):
 
 
 def _http_error_message(response):
-    if response is None:
-        return "Agent connection error: Vertex Agent Engine returned an HTTP error."
+    return "Agent connection error: Vertex Agent Engine request failed."
 
+def _log_http_error(response):
+    if response is None:
+        print("Vertex Agent Engine returned an HTTP error without a response.")
+        return
     detail = ""
     try:
         payload = response.json()
@@ -249,7 +261,5 @@ def _http_error_message(response):
         detail = response.text.strip()
 
     if detail:
-        detail = " ".join(detail.split())[:_MAX_ERROR_DETAIL_LENGTH]
-        return f"Agent connection error: Vertex Agent Engine returned {response.status_code}: {detail}"
-
-    return f"Agent connection error: Vertex Agent Engine returned HTTP {response.status_code}."
+        detail = " ".join(detail.split())[:240]
+    print(f"Vertex Agent Engine HTTP {response.status_code}: {detail}")

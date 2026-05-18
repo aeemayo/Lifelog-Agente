@@ -1,13 +1,16 @@
 from flask import current_app as app
-from flask import request, jsonify, send_from_directory
-from datetime import datetime
-from app.config import DEFAULT_USER_ID
+from flask import g, request, jsonify, send_from_directory, session
+from datetime import datetime, timedelta
+from secrets import token_urlsafe
 from app.agent import send_message
 from app.db import get_logs, get_db, insert_log
 
 MAX_MESSAGE_LENGTH = 4000
-MAX_SESSION_ID_LENGTH = 128
 MAX_LOG_DAYS = 90
+MAX_NOTES_LENGTH = 2000
+MAX_TAGS = 10
+MAX_TAG_LENGTH = 40
+MOODS = {"focused", "anxious", "tired", "happy", "neutral", "stressed", "calm", "sad"}
 LOG_FIELDS = {
     "created_at",
     "sleep_hours",
@@ -21,7 +24,7 @@ LOG_FIELDS = {
 }
 
 def _current_user_id():
-    return DEFAULT_USER_ID
+    return g.current_user_id
 
 def _parse_days(value):
     try:
@@ -39,6 +42,109 @@ def _parse_created_at(value):
         except ValueError:
             return None
     return None
+
+def _server_session_id():
+    if "chat_session_id" not in session:
+        session["chat_session_id"] = token_urlsafe(32)
+    return session["chat_session_id"]
+
+def _validate_number(data, key, minimum, maximum):
+    if key not in data:
+        return None, None
+    try:
+        value = float(data[key])
+    except (TypeError, ValueError):
+        return None, f"{key} must be numeric"
+    if value < minimum or value > maximum:
+        return None, f"{key} must be between {minimum} and {maximum}"
+    return value, None
+
+def _validate_boolean(data, key):
+    if key not in data:
+        return None, None
+    if isinstance(data[key], bool):
+        return data[key], None
+    return None, f"{key} must be true or false"
+
+def _validate_text(data, key, max_length):
+    if key not in data:
+        return None, None
+    if not isinstance(data[key], str):
+        return None, f"{key} must be a string"
+    value = data[key].strip()
+    if len(value) > max_length:
+        return None, f"{key} is too long"
+    return value, None
+
+def _validate_log_payload(data):
+    unknown = set(data) - LOG_FIELDS
+    if unknown:
+        return None, f"Unknown fields: {', '.join(sorted(unknown))}"
+
+    log_data = {}
+
+    for key, minimum, maximum in (
+        ("sleep_hours", 0, 24),
+        ("energy", 1, 10),
+        ("water_litres", 0, 20),
+    ):
+        value, error = _validate_number(data, key, minimum, maximum)
+        if error:
+            return None, error
+        if value is not None:
+            log_data[key] = value
+
+    value, error = _validate_boolean(data, "exercise")
+    if error:
+        return None, error
+    if value is not None:
+        log_data["exercise"] = value
+
+    mood, error = _validate_text(data, "mood", 40)
+    if error:
+        return None, error
+    if mood:
+        normalized = mood.lower()
+        if normalized not in MOODS:
+            return None, "mood is not supported"
+        log_data["mood"] = normalized
+
+    for key in ("exercise_type", "notes"):
+        max_length = 80 if key == "exercise_type" else MAX_NOTES_LENGTH
+        value, error = _validate_text(data, key, max_length)
+        if error:
+            return None, error
+        if value:
+            log_data[key] = value
+
+    if "tags" in data:
+        tags = data["tags"]
+        if not isinstance(tags, list) or len(tags) > MAX_TAGS:
+            return None, "tags must be a short list"
+        clean_tags = []
+        for tag in tags:
+            if not isinstance(tag, str):
+                return None, "tags must be strings"
+            tag = tag.strip()
+            if not tag or len(tag) > MAX_TAG_LENGTH:
+                return None, "tag is invalid"
+            clean_tags.append(tag)
+        log_data["tags"] = clean_tags
+
+    if "created_at" in data:
+        created_at = _parse_created_at(data["created_at"])
+        if created_at is None:
+            return None, "created_at must be an ISO timestamp"
+        if created_at.tzinfo is not None:
+            created_at = created_at.astimezone().replace(tzinfo=None)
+        if created_at > datetime.utcnow() + timedelta(minutes=5):
+            return None, "created_at cannot be in the future"
+        log_data["created_at"] = created_at
+
+    if not log_data:
+        return None, "Log payload must include at least one valid field"
+
+    return log_data, None
 
 def _serialize_log(log):
     result = dict(log)
@@ -58,23 +164,19 @@ def chat():
         return jsonify({"error": "Chat payload must be an object"}), 400
 
     message = data.get("message", "")
-    session_id = data.get("session_id", "")
     
-    if not isinstance(message, str) or not isinstance(session_id, str):
-        return jsonify({"error": "message and session_id must be strings"}), 400
+    if not isinstance(message, str):
+        return jsonify({"error": "message must be a string"}), 400
 
     message = message.strip()
-    session_id = session_id.strip()
 
-    if not message or not session_id:
-        return jsonify({"error": "Missing message or session_id"}), 400
+    if not message:
+        return jsonify({"error": "Missing message"}), 400
 
     if len(message) > MAX_MESSAGE_LENGTH:
         return jsonify({"error": "Message is too long"}), 400
 
-    if len(session_id) > MAX_SESSION_ID_LENGTH:
-        return jsonify({"error": "Session ID is too long"}), 400
-
+    session_id = _server_session_id()
     response_text = send_message(_current_user_id(), message, session_id)
     return jsonify({"response": response_text, "session_id": session_id})
 
@@ -87,28 +189,33 @@ def logs():
         if not isinstance(data, dict):
             return jsonify({"error": "Log payload must be an object"}), 400
 
-        log_data = {key: data[key] for key in LOG_FIELDS if key in data}
-        if "created_at" in log_data:
-            created_at = _parse_created_at(log_data["created_at"])
-            if created_at is None:
-                return jsonify({"error": "created_at must be an ISO timestamp"}), 400
-            log_data["created_at"] = created_at
+        log_data, error = _validate_log_payload(data)
+        if error:
+            return jsonify({"error": error}), 400
 
-        inserted_id = insert_log(user_id, log_data)
+        try:
+            inserted_id = insert_log(user_id, log_data)
+        except Exception:
+            app.logger.warning("Log insert failed")
+            return jsonify({"error": "Log storage is unavailable"}), 503
         return jsonify({"id": str(inserted_id)}), 201
 
     days = _parse_days(request.args.get("days", 7))
-    logs_data = get_logs(user_id, days)
+    try:
+        logs_data = get_logs(user_id, days)
+    except Exception:
+        app.logger.warning("Log read failed")
+        return jsonify({"error": "Log storage is unavailable"}), 503
     return jsonify({"logs": [_serialize_log(log) for log in logs_data]})
 
 @app.route("/health", methods=["GET"])
 def health():
-    db_status = "error"
+    db_status = "unavailable"
     try:
         db = get_db()
         db.command("ping")
         db_status = "connected"
-    except Exception as e:
-        print(f"Health check DB error: {e}")
+    except Exception:
+        app.logger.warning("Health check DB ping failed")
         
     return jsonify({"status": "ok", "db": db_status})
