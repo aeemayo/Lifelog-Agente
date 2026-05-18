@@ -1,11 +1,7 @@
+import json
+
 import requests
-from app.config import (
-    AGENT_BUILDER_KEY,
-    AGENT_BUILDER_URL,
-    AGENT_TIMEOUT_SECONDS,
-    DIALOGFLOW_LANGUAGE_CODE,
-    DIALOGFLOW_PROJECT_ID,
-)
+from app.config import AGENT_TIMEOUT_SECONDS, VERTEX_AGENT_ENGINE_QUERY_URL
 
 try:
     import google.auth
@@ -17,145 +13,233 @@ except ImportError:
     TransportError = None
     GoogleAuthRequest = None
 
-_DIALOGFLOW_SCOPE = "https://www.googleapis.com/auth/dialogflow"
-_DIALOGFLOW_API_ROOT = "https://dialogflow.googleapis.com/v2"
+_CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 _MAX_ERROR_DETAIL_LENGTH = 240
+_vertex_sessions = {}
 
-def _extract_text(data):
+
+def send_message(user_id, message, session_id):
+    if not VERTEX_AGENT_ENGINE_QUERY_URL:
+        return "Error: VERTEX_AGENT_ENGINE_QUERY_URL is not configured."
+
+    headers, error = _google_headers()
+    if error:
+        return error
+
+    headers["Accept"] = "text/event-stream, application/json"
+
+    try:
+        vertex_session_id = _vertex_session_for(user_id, session_id, headers)
+        response = requests.post(
+            _vertex_stream_query_url(),
+            json=_vertex_payload(user_id, message, vertex_session_id),
+            headers=headers,
+            timeout=AGENT_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+
+        text = _vertex_response_text(response)
+        if text:
+            return text
+        return "Error: Unrecognised response format from Vertex Agent Engine."
+    except requests.exceptions.Timeout:
+        return "Agent connection error: Vertex Agent Engine request timed out."
+    except requests.exceptions.HTTPError as e:
+        return _http_error_message(e.response)
+    except requests.exceptions.RequestException as e:
+        print(f"Vertex Agent Engine connection error: {e}")
+        return "Agent connection error: Unable to reach Vertex Agent Engine."
+    except ValueError as e:
+        print(f"Vertex Agent Engine response error: {e}")
+        return "Agent connection error: Vertex Agent Engine returned invalid data."
+
+
+def _google_headers():
+    if google is None or GoogleAuthRequest is None:
+        return None, "Error: google-auth is not installed. Run pip install -r requirements.txt."
+
+    try:
+        credentials, _ = google.auth.default(scopes=[_CLOUD_PLATFORM_SCOPE])
+        credentials.refresh(GoogleAuthRequest())
+    except TransportError as e:
+        print(f"Google credential refresh transport error: {e}")
+        return None, "Error: Could not reach Google OAuth to refresh agent credentials."
+    except GoogleAuthError as e:
+        print(f"Google credential error: {e}")
+        return None, (
+            "Error: Google credentials are not configured. "
+            "Set GOOGLE_APPLICATION_CREDENTIALS to a service-account JSON file."
+        )
+    except Exception as e:
+        print(f"Unexpected Google credential error: {e}")
+        return None, "Error: Could not load Google credentials."
+
+    return {
+        "Authorization": f"Bearer {credentials.token}",
+        "Content-Type": "application/json",
+    }, None
+
+
+def _vertex_payload(user_id, message, session_id):
+    return {
+        "class_method": "stream_query",
+        "input": {
+            "message": message,
+            "user_id": user_id,
+            "session_id": session_id,
+        },
+    }
+
+
+def _vertex_session_for(user_id, browser_session_id, headers):
+    cache_key = (user_id, browser_session_id)
+    if cache_key in _vertex_sessions:
+        return _vertex_sessions[cache_key]
+
+    response = requests.post(
+        _vertex_sessions_url(),
+        json={"userId": user_id},
+        headers=headers,
+        timeout=AGENT_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    data = response.json()
+    session_id = (
+        _vertex_session_id(data.get("response"))
+        or _vertex_session_id(data.get("output"))
+        or _vertex_session_id(data)
+    )
+    if not session_id:
+        raise ValueError("Vertex Agent Engine did not return a session id.")
+
+    _vertex_sessions[cache_key] = session_id
+    return session_id
+
+
+def _vertex_session_id(output):
+    if isinstance(output, str):
+        return output
+    if not isinstance(output, dict):
+        return None
+
+    for key in ("id", "session_id", "name"):
+        value = output.get(key)
+        if isinstance(value, str) and value:
+            return value.rsplit("/", 1)[-1]
+
+    nested = output.get("session")
+    if isinstance(nested, dict):
+        return _vertex_session_id(nested)
+    if isinstance(nested, str):
+        return nested.rsplit("/", 1)[-1]
+
+    return None
+
+
+def _vertex_sessions_url():
+    base = VERTEX_AGENT_ENGINE_QUERY_URL.rsplit(":query", 1)[0]
+    return base.replace("/v1/", "/v1beta1/", 1) + "/sessions"
+
+
+def _vertex_stream_query_url():
+    return VERTEX_AGENT_ENGINE_QUERY_URL.replace(":query", ":streamQuery?alt=sse")
+
+
+def _vertex_response_text(response):
+    try:
+        return _extract_vertex_text(response.json())
+    except ValueError:
+        pass
+
+    parts = []
+    for item in _iter_json_objects(response.text):
+        text = _extract_vertex_text(item)
+        if text:
+            parts.append(text)
+    if parts:
+        return "\n".join(parts)
+    return None
+
+
+def _extract_vertex_text(data):
     if isinstance(data, str):
         return data
-
     if not isinstance(data, dict):
         return None
 
-    for key in ("reply", "text", "answer", "response", "message"):
+    for key in ("text", "reply", "answer", "message", "output", "result"):
         value = data.get(key)
         if isinstance(value, str) and value.strip():
             return value
+        if isinstance(value, dict):
+            text = _extract_vertex_text(value)
+            if text:
+                return text
 
-    query_result = data.get("queryResult", {})
-    fulfillment_text = query_result.get("fulfillmentText")
-    if isinstance(fulfillment_text, str) and fulfillment_text.strip():
-        return fulfillment_text
+    content = data.get("content")
+    if isinstance(content, dict):
+        text_parts = [
+            part.get("text", "")
+            for part in content.get("parts", [])
+            if isinstance(part, dict) and part.get("text")
+        ]
+        if text_parts:
+            return "\n".join(text_parts)
+        return _extract_vertex_text(content)
 
-    candidates = [
-        data.get("fulfillment_response", {}).get("messages", []),
-        query_result.get("fulfillmentMessages", []),
-        data.get("messages", []),
-    ]
-    for messages in candidates:
-        if not isinstance(messages, list):
-            continue
+    if isinstance(content, list):
         parts = []
-        for message in messages:
-            if not isinstance(message, dict):
-                continue
-            text = message.get("text")
-            if isinstance(text, str):
+        for item in content:
+            text = _extract_vertex_text(item)
+            if text:
                 parts.append(text)
-            elif isinstance(text, dict):
-                parts.extend(item for item in text.get("text", []) if isinstance(item, str))
         if parts:
             return "\n".join(parts)
 
     return None
 
-def _dialogflow_url(session_id):
-    if AGENT_BUILDER_URL:
-        if "{session_id}" in AGENT_BUILDER_URL:
-            return AGENT_BUILDER_URL.format(session_id=session_id)
-        if "/sessions/" in AGENT_BUILDER_URL and AGENT_BUILDER_URL.endswith(":detectIntent"):
-            before_sessions, _ = AGENT_BUILDER_URL.split("/sessions/", 1)
-            return f"{before_sessions}/sessions/{session_id}:detectIntent"
-        return AGENT_BUILDER_URL
 
-    if not DIALOGFLOW_PROJECT_ID:
-        return None
+def _iter_json_objects(text):
+    decoder = json.JSONDecoder()
+    index = 0
+    length = len(text)
 
-    return (
-        f"{_DIALOGFLOW_API_ROOT}/projects/{DIALOGFLOW_PROJECT_ID}"
-        f"/agent/sessions/{session_id}:detectIntent"
-    )
+    while index < length:
+        while index < length and text[index].isspace():
+            index += 1
+        if index >= length:
+            break
 
-def _dialogflow_headers():
-    headers = {"Content-Type": "application/json"}
+        if text.startswith("data:", index):
+            line_end = text.find("\n", index)
+            if line_end == -1:
+                line_end = length
+            line = text[index + len("data:"):line_end].strip()
+            index = line_end + 1
+            if not line or line == "[DONE]":
+                continue
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+            continue
 
-    if AGENT_BUILDER_KEY:
-        headers["Authorization"] = f"Bearer {AGENT_BUILDER_KEY}"
-        return headers, None
+        try:
+            value, next_index = decoder.raw_decode(text, index)
+        except ValueError:
+            line_end = text.find("\n", index)
+            if line_end == -1:
+                break
+            index = line_end + 1
+            continue
 
-    if google is None or GoogleAuthRequest is None:
-        return None, "Error: google-auth is not installed. Run pip install -r requirements.txt."
-
-    try:
-        credentials, _ = google.auth.default(scopes=[_DIALOGFLOW_SCOPE])
-        credentials.refresh(GoogleAuthRequest())
-    except TransportError as e:
-        print(f"Dialogflow credential refresh transport error: {e}")
-        return None, "Error: Could not reach Google OAuth to refresh Dialogflow credentials."
-    except GoogleAuthError as e:
-        print(f"Dialogflow credential error: {e}")
-        return None, (
-            "Error: Dialogflow credentials are not configured. "
-            "Set GOOGLE_APPLICATION_CREDENTIALS to a service-account JSON file."
-        )
-    except Exception as e:
-        print(f"Unexpected Dialogflow credential error: {e}")
-        return None, "Error: Could not load Dialogflow credentials."
-
-    headers["Authorization"] = f"Bearer {credentials.token}"
-    return headers, None
-
-def _dialogflow_payload(user_id, message):
-    prefixed_message = f"[user_id: {user_id}]\n{message}"
-    return {
-        "queryInput": {
-            "text": {
-                "text": prefixed_message,
-                "languageCode": DIALOGFLOW_LANGUAGE_CODE
-            }
-        }
-    }
-
-def send_message(user_id, message, session_id):
-    url = _dialogflow_url(session_id)
-    if not url:
-        return "Error: DIALOGFLOW_PROJECT_ID or AGENT_BUILDER_URL is not configured."
-
-    headers, error = _dialogflow_headers()
-    if error:
-        return error
-
-    payload = _dialogflow_payload(user_id, message)
-
-    try:
-        response = requests.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=AGENT_TIMEOUT_SECONDS
-        )
-        response.raise_for_status()
-        data = response.json()
-        text = _extract_text(data)
-        if text:
-            return text
-        return "Error: Unrecognised response format from agent."
-        
-    except requests.exceptions.Timeout:
-        return "Agent connection error: Agent request timed out."
-    except requests.exceptions.HTTPError as e:
-        return _http_error_message(e.response)
-    except requests.exceptions.RequestException as e:
-        print(f"Dialogflow connection error: {e}")
-        return "Agent connection error: Unable to reach the agent service."
-    except ValueError:
-        return "Agent connection error: Agent returned invalid JSON."
+        yield value
+        index = next_index
 
 
 def _http_error_message(response):
     if response is None:
-        return "Agent connection error: Dialogflow returned an HTTP error."
+        return "Agent connection error: Vertex Agent Engine returned an HTTP error."
 
     detail = ""
     try:
@@ -166,6 +250,6 @@ def _http_error_message(response):
 
     if detail:
         detail = " ".join(detail.split())[:_MAX_ERROR_DETAIL_LENGTH]
-        return f"Agent connection error: Dialogflow returned {response.status_code}: {detail}"
+        return f"Agent connection error: Vertex Agent Engine returned {response.status_code}: {detail}"
 
-    return f"Agent connection error: Dialogflow returned HTTP {response.status_code}."
+    return f"Agent connection error: Vertex Agent Engine returned HTTP {response.status_code}."

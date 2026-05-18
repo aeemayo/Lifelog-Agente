@@ -3,7 +3,7 @@
 This project uses MongoDB MCP in two ways:
 
 - As a local developer tool for inspecting Atlas data from VS Code Copilot or another MCP-capable client.
-- As the hackathon partner integration path for Dialogflow fulfillment: Dialogflow calls `/dialogflow/webhook`, and the webhook calls MongoDB through the MongoDB MCP server.
+- As the hackathon partner integration path for the Gemini-powered Vertex Agent Engine agent.
 
 ## Start the Server
 
@@ -34,26 +34,14 @@ Verify the app can reach the MCP server:
 curl http://localhost:5000/mcp/health
 ```
 
-## Connect Dialogflow
+## Connect Vertex Agent Engine
 
-In Dialogflow ES:
-
-1. Open **Fulfillment**.
-2. Enable **Webhook**.
-3. Set the webhook URL to your hosted Flask endpoint:
-
-```text
-https://YOUR_APP_HOST/dialogflow/webhook
-```
-
-For local testing, expose Flask with a tunnel such as ngrok or Cloudflare Tunnel, then use the public tunnel URL.
-
-4. Enable webhook fulfillment for your LifeLog intents, such as logging a daily entry or generating a weekly review.
+In Google Agent Platform, add the MongoDB MCP server to your deployed Vertex Agent Engine agent. Use a public HTTPS MCP endpoint, such as a Cloud Run service or a temporary tunnel for local demos.
 
 This gives the required path:
 
 ```text
-User -> Dialogflow Agent -> Flask Fulfillment Webhook -> MongoDB MCP Server -> MongoDB Atlas
+User -> Vertex Agent Engine -> MongoDB MCP Server -> MongoDB Atlas
 ```
 
 ## Configure VS Code

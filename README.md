@@ -12,7 +12,7 @@ A personal health and productivity coach that logs daily entries, analyses trend
 3. **Configure Environment**:
    - Copy `.env.example` to `.env`
    - Fill in your MongoDB Atlas connection string (M0 free tier, database `lifelog_db`).
-   - Fill in your Google Cloud Agent Builder credentials.
+   - Fill in your Vertex Agent Engine query URL and Google service-account credentials.
 4. **Seed the Database**:
    ```bash
    python scripts/seed.py

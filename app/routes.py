@@ -4,7 +4,6 @@ from datetime import datetime
 from app.config import DEFAULT_USER_ID
 from app.agent import send_message
 from app.db import get_logs, get_db, insert_log
-from app.dialogflow_webhook import handle_dialogflow_webhook
 from app.mongodb_mcp import MongoMcpUnavailable, get_mongodb_mcp
 
 MAX_MESSAGE_LENGTH = 4000
@@ -124,10 +123,3 @@ def mcp_health():
         return jsonify({"status": "not_configured", "error": str(e)}), 503
     except Exception:
         return jsonify({"status": "error", "error": "MongoDB MCP is unreachable"}), 502
-
-@app.route("/dialogflow/webhook", methods=["POST"])
-def dialogflow_webhook():
-    data = request.get_json() or {}
-    if not isinstance(data, dict):
-        return jsonify({"fulfillmentText": "Invalid webhook payload."}), 400
-    return jsonify(handle_dialogflow_webhook(data))
