@@ -4,5 +4,3 @@ __pycache__/
 *.py[cod]
 *-*.json
 service-account*.json
-mongodb-mcp-config.json
-.vscode/mcp.json

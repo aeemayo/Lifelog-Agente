@@ -4,7 +4,6 @@ from datetime import datetime
 from app.config import DEFAULT_USER_ID
 from app.agent import send_message
 from app.db import get_logs, get_db, insert_log
-from app.mongodb_mcp import MongoMcpUnavailable, get_mongodb_mcp
 
 MAX_MESSAGE_LENGTH = 4000
 MAX_SESSION_ID_LENGTH = 128
@@ -113,13 +112,3 @@ def health():
         print(f"Health check DB error: {e}")
         
     return jsonify({"status": "ok", "db": db_status})
-
-@app.route("/mcp/health", methods=["GET"])
-def mcp_health():
-    try:
-        status = get_mongodb_mcp().health()
-        return jsonify({"status": "ok", "mongodb_mcp": status})
-    except MongoMcpUnavailable as e:
-        return jsonify({"status": "not_configured", "error": str(e)}), 503
-    except Exception:
-        return jsonify({"status": "error", "error": "MongoDB MCP is unreachable"}), 502
