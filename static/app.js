@@ -40,6 +40,7 @@ function activateView(name) {
     });
 
     if (next === "logs") loadLogs();
+    if (next === "insights") loadInsights();
     if (next === "settings") checkHealth();
     if (next === "chat") messageInput.focus();
 }
@@ -138,6 +139,7 @@ chatForm.addEventListener("submit", async (event) => {
         }
 
         appendMessage(data.response || "Error: No response from agent.", "agent");
+        loadInsights();
     } catch (error) {
         typingIndicator.classList.remove("visible");
         appendMessage("Error: Failed to send message.", "agent");
@@ -201,11 +203,56 @@ function renderLogCard(log) {
     return card;
 }
 
+async function loadInsights() {
+    try {
+        const response = await fetch("/api/insights?days=7");
+        const data = await response.json();
+
+        if (!response.ok) {
+            setInsightFallback(data.error || "Could not load insights.");
+            return;
+        }
+
+        const stats = data.stats || {};
+        setText("avg-sleep", displayNumber(stats.avg_sleep, "h"));
+        setText("avg-energy", displayNumber(stats.avg_energy, "/10"));
+        setText("exercise-days", `${stats.exercise_days || 0}/${data.days || 7}`);
+        setText("top-mood", topMood(stats.mood_frequency));
+
+        const panel = document.getElementById("latest-insight");
+        if (panel) {
+            const latest = data.latest_log;
+            const copy = latest
+                ? `Latest log: ${formatDate(latest.date || latest.created_at)} with ${latest.mood || "neutral"} mood and ${displayNumber(latest.energy, "/10")} energy.`
+                : "No recent logs yet. Use the chat to create your first entry.";
+            panel.querySelector("p").textContent = copy;
+        }
+    } catch (error) {
+        setInsightFallback("Could not load insights right now.");
+    }
+}
+
+function setInsightFallback(message) {
+    setText("avg-sleep", "--");
+    setText("avg-energy", "--");
+    setText("exercise-days", "--");
+    setText("top-mood", "--");
+
+    const panel = document.getElementById("latest-insight");
+    if (panel) panel.querySelector("p").textContent = message;
+}
+
 function displayNumber(value, suffix) {
     if (value === null || value === undefined || Number.isNaN(Number(value))) return "--";
     const number = Number(value);
     const formatted = Number.isInteger(number) ? String(number) : number.toFixed(1);
     return `${formatted}${suffix}`;
+}
+
+function topMood(frequency) {
+    if (!frequency || Object.keys(frequency).length === 0) return "--";
+    return Object.entries(frequency)
+        .sort((a, b) => b[1] - a[1])[0][0];
 }
 
 function formatDate(value) {
@@ -230,3 +277,4 @@ function escapeHtml(value) {
 }
 
 checkHealth();
+loadInsights();

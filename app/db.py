@@ -8,6 +8,7 @@ except ImportError:
     certifi = None
 
 _client = None
+MAX_INSIGHT_LOGS = 500
 
 def get_db():
     global _client
@@ -93,38 +94,34 @@ def save_insight(user_id, week, data):
     )
 
 def aggregate_logs(user_id, days=7):
-    db = get_db()
-    cutoff_date = datetime.utcnow() - timedelta(days=days)
-    
-    pipeline = [
-        {"$match": {"user_id": user_id, "created_at": {"$gte": cutoff_date}}},
-        {
-            "$group": {
-                "_id": None,
-                "avg_sleep": {"$avg": "$sleep_hours"},
-                "avg_energy": {"$avg": "$energy"},
-                "exercise_days": {
-                    "$sum": {"$cond": [{"$eq": ["$exercise", True]}, 1, 0]}
-                },
-                "moods": {"$push": "$mood"}
-            }
-        }
-    ]
-    
-    results = list(db.logs.aggregate(pipeline))
-    if not results:
+    logs = get_logs(user_id, days=days, limit=MAX_INSIGHT_LOGS)
+    if not logs:
         return {"avg_sleep": 0, "avg_energy": 0, "exercise_days": 0, "mood_frequency": {}}
-        
-    stats = results[0]
-    moods = stats.get("moods", [])
+
+    sleep_values = [_number_value(log.get("sleep_hours")) for log in logs]
+    energy_values = [_number_value(log.get("energy")) for log in logs]
+    sleep_values = [value for value in sleep_values if value is not None]
+    energy_values = [value for value in energy_values if value is not None]
+    moods = [log.get("mood") for log in logs]
     mood_freq = {}
-    for m in moods:
-        if m:
-            mood_freq[m] = mood_freq.get(m, 0) + 1
-            
+    for mood in moods:
+        if mood:
+            mood_freq[mood] = mood_freq.get(mood, 0) + 1
+
     return {
-        "avg_sleep": stats.get("avg_sleep", 0),
-        "avg_energy": stats.get("avg_energy", 0),
-        "exercise_days": stats.get("exercise_days", 0),
-        "mood_frequency": mood_freq
+        "avg_sleep": _average(sleep_values),
+        "avg_energy": _average(energy_values),
+        "exercise_days": sum(1 for log in logs if log.get("exercise") is True),
+        "mood_frequency": mood_freq,
     }
+
+def _number_value(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+def _average(values):
+    if not values:
+        return 0
+    return sum(values) / len(values)
