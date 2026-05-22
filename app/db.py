@@ -26,17 +26,51 @@ def insert_log(user_id, log_data):
     document["user_id"] = user_id
     if "created_at" not in document:
         document["created_at"] = datetime.utcnow()
+    if "date" not in document:
+        document["date"] = document["created_at"].strftime("%Y-%m-%d")
     result = db.logs.insert_one(document)
     return result.inserted_id
 
 def get_logs(user_id, days=7):
     db = get_db()
     cutoff_date = datetime.utcnow() - timedelta(days=days)
-    logs = list(db.logs.find(
-        {"user_id": user_id, "created_at": {"$gte": cutoff_date}},
-        {"_id": 0}
-    ).sort("created_at", -1))
+    cutoff_day = cutoff_date.strftime("%Y-%m-%d")
+    cutoff_iso = cutoff_date.isoformat()
+    query = {
+        "user_id": user_id,
+        "$or": [
+            {"date": {"$gte": cutoff_day}},
+            {"created_at": {"$gte": cutoff_date}},
+            {"created_at": {"$gte": cutoff_iso}},
+        ],
+    }
+    logs = list(db.logs.find(query, {"_id": 0}))
+    logs.sort(key=_log_sort_key, reverse=True)
     return logs
+
+def _log_sort_key(log):
+    for key in ("date", "created_at"):
+        value = log.get(key)
+        parsed = _parse_sort_datetime(value)
+        if parsed is not None:
+            return parsed
+    return datetime.min
+
+def _parse_sort_datetime(value):
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            return None
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            try:
+                return datetime.strptime(value, "%Y-%m-%d")
+            except ValueError:
+                return None
+    return None
 
 def get_goals(user_id):
     db = get_db()
