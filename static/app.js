@@ -149,7 +149,7 @@ async function loadLogs() {
     logsList.innerHTML = '<div class="empty-state">Loading recent logs...</div>';
 
     try {
-        const response = await fetch("/api/logs?days=14");
+        const response = await fetch("/api/logs?limit=50");
         const data = await response.json();
 
         if (!response.ok) {
@@ -158,7 +158,7 @@ async function loadLogs() {
         }
 
         if (!data.logs || data.logs.length === 0) {
-            logsList.innerHTML = '<div class="empty-state">No logs yet. Start with "Log my day" in chat.</div>';
+            logsList.innerHTML = '<div class="empty-state">No logs found for this demo user. Start with "Log my day" in chat, then refresh.</div>';
             return;
         }
 

@@ -31,22 +31,21 @@ def insert_log(user_id, log_data):
     result = db.logs.insert_one(document)
     return result.inserted_id
 
-def get_logs(user_id, days=7):
+def get_logs(user_id, days=7, limit=50):
     db = get_db()
-    cutoff_date = datetime.utcnow() - timedelta(days=days)
-    cutoff_day = cutoff_date.strftime("%Y-%m-%d")
-    cutoff_iso = cutoff_date.isoformat()
-    query = {
-        "user_id": user_id,
-        "$or": [
+    query = {"user_id": user_id}
+    if days is not None:
+        cutoff_date = datetime.utcnow() - timedelta(days=days)
+        cutoff_day = cutoff_date.strftime("%Y-%m-%d")
+        cutoff_iso = cutoff_date.isoformat()
+        query["$or"] = [
             {"date": {"$gte": cutoff_day}},
             {"created_at": {"$gte": cutoff_date}},
             {"created_at": {"$gte": cutoff_iso}},
-        ],
-    }
+        ]
     logs = list(db.logs.find(query, {"_id": 0}))
     logs.sort(key=_log_sort_key, reverse=True)
-    return logs
+    return logs[:limit]
 
 def _log_sort_key(log):
     for key in ("date", "created_at"):

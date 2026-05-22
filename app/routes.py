@@ -210,9 +210,9 @@ def logs():
 
 @app.route("/api/logs", methods=["GET"])
 def public_logs():
-    days = _parse_days(request.args.get("days", 14))
+    limit = _parse_days(request.args.get("limit", 50))
     try:
-        logs_data = get_logs(_current_user_id(), days)
+        logs_data = get_logs(_current_user_id(), days=None, limit=limit)
     except Exception:
         app.logger.warning("Public log read failed")
         return jsonify({"error": "Log storage is unavailable"}), 503
