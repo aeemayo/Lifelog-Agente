@@ -3,7 +3,7 @@ from flask import g, request, jsonify, send_from_directory, session
 from datetime import datetime, timedelta
 from secrets import token_urlsafe
 from app.agent import send_message
-from app.db import get_logs, get_db, insert_log
+from app.db import aggregate_logs, get_logs, get_db, insert_log
 
 MAX_MESSAGE_LENGTH = 4000
 MAX_LOG_DAYS = 90
@@ -207,6 +207,34 @@ def logs():
         app.logger.warning("Log read failed")
         return jsonify({"error": "Log storage is unavailable"}), 503
     return jsonify({"logs": [_serialize_log(log) for log in logs_data]})
+
+@app.route("/api/logs", methods=["GET"])
+def public_logs():
+    days = _parse_days(request.args.get("days", 14))
+    try:
+        logs_data = get_logs(_current_user_id(), days)
+    except Exception:
+        app.logger.warning("Public log read failed")
+        return jsonify({"error": "Log storage is unavailable"}), 503
+    return jsonify({"logs": [_serialize_log(log) for log in logs_data]})
+
+@app.route("/api/insights", methods=["GET"])
+def public_insights():
+    days = _parse_days(request.args.get("days", 7))
+    try:
+        stats = aggregate_logs(_current_user_id(), days)
+        logs_data = get_logs(_current_user_id(), days)
+    except Exception:
+        app.logger.warning("Public insight read failed")
+        return jsonify({"error": "Insight data is unavailable"}), 503
+
+    latest_log = _serialize_log(logs_data[0]) if logs_data else None
+    return jsonify({
+        "days": days,
+        "log_count": len(logs_data),
+        "latest_log": latest_log,
+        "stats": stats,
+    })
 
 @app.route("/health", methods=["GET"])
 def health():

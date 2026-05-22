@@ -3,36 +3,222 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LifeLog Agent</title>
+    <title>LifeLog Agent | Your Digital Zen Companion</title>
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/app.js" defer></script>
 </head>
 <body>
-    <header>
-        <h1>LifeLog Agent</h1>
-        <div id="status" class="status-dot" title="Checking health..."></div>
+    <header class="mobile-header">
+        <div>
+            <strong>LifeLog Agent</strong>
+            <span>Your Digital Zen Companion</span>
+        </div>
+        <div class="header-actions">
+            <button class="icon-button" type="button" data-view-button="logs" aria-label="Open logs">□</button>
+            <button class="icon-button" type="button" data-view-button="settings" aria-label="Open settings">⚙</button>
+        </div>
     </header>
 
-    <div id="chat-window">
-        <div class="message agent-message">Hi! I'm your LifeLog Agent. How can I help you today?</div>
-    </div>
-
-    <div class="typing-indicator" id="typing">
-        <div class="dot"></div>
-        <div class="dot"></div>
-        <div class="dot"></div>
-    </div>
-
-    <div id="input-area">
-        <div class="quick-actions">
-            <button type="button" data-prompt="Let me log today's entry">Log my day</button>
-            <button type="button" data-prompt="How has my week been so far?">This week?</button>
-            <button type="button" data-prompt="Generate my weekly review">Weekly review</button>
+    <aside class="sidebar">
+        <div class="brand">
+            <h1>LifeLog Agent</h1>
+            <p>Your Digital Zen Companion</p>
         </div>
-        <form id="chat-form">
-            <input type="text" id="message-input" placeholder="Message LifeLog Agent..." autocomplete="off">
-            <button type="submit">Send</button>
-        </form>
-    </div>
+
+        <button class="new-log-button" type="button" data-prompt="Let me log today's entry">
+            <span>+</span>
+            <strong>New Log</strong>
+        </button>
+
+        <nav class="side-nav" aria-label="Main navigation">
+            <button class="nav-item active" type="button" data-view-button="chat">
+                <span class="nav-icon">▱</span>
+                <span>Chat</span>
+            </button>
+            <button class="nav-item" type="button" data-view-button="logs">
+                <span class="nav-icon">▤</span>
+                <span>Logs</span>
+            </button>
+            <button class="nav-item" type="button" data-view-button="insights">
+                <span class="nav-icon">▥</span>
+                <span>Insights</span>
+            </button>
+            <button class="nav-item" type="button" data-view-button="settings">
+                <span class="nav-icon">⚙</span>
+                <span>Settings</span>
+            </button>
+        </nav>
+
+        <button class="nav-item help-link" type="button" data-view-button="help">
+            <span class="nav-icon">?</span>
+            <span>Help</span>
+        </button>
+    </aside>
+
+    <main class="app-shell">
+        <section class="view active" id="view-chat" aria-labelledby="chat-title">
+            <div class="chat-scroll" id="chat-window">
+                <div class="date-separator">
+                    <span></span>
+                    <strong>Today</strong>
+                    <span></span>
+                </div>
+
+                <div class="message-row agent-row">
+                    <div class="message-meta">
+                        <span class="agent-avatar">✚</span>
+                        <span>LifeLog AI</span>
+                    </div>
+                    <div class="message agent-message">Hi! I'm your LifeLog Agent. How can I help you today?</div>
+                </div>
+
+                <article class="progress-card">
+                    <div class="preview-frame">
+                        <div class="preview-window">
+                            <div class="preview-title">LifeLog Agent</div>
+                            <div class="preview-body">
+                                <div class="preview-bubble">Hi! I'm your LifeLog Agent. How can I help you today?</div>
+                            </div>
+                            <div class="preview-footer">
+                                <span>Log my day</span>
+                                <span>This week?</span>
+                                <span>Weekly review</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="progress-copy">
+                        <h2>Visualize Your Progress</h2>
+                        <p>I can help you review your habits or visualize your mood trends from the past week.</p>
+                    </div>
+                </article>
+
+                <div class="typing-indicator" id="typing" aria-label="LifeLog AI is typing">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+            </div>
+
+            <div class="composer-wrap">
+                <div class="quick-actions">
+                    <button type="button" data-prompt="Let me log today's entry">Log my day</button>
+                    <button type="button" data-prompt="How has my week been so far?">This week?</button>
+                    <button type="button" data-prompt="Generate my weekly review">Weekly review</button>
+                </div>
+                <form id="chat-form" class="composer">
+                    <label class="sr-only" for="message-input">Message LifeLog Agent</label>
+                    <input type="text" id="message-input" placeholder="Tell me about your day..." autocomplete="off" maxlength="4000">
+                    <button type="submit" aria-label="Send message">➤</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="view content-view" id="view-logs" aria-labelledby="logs-title">
+            <div class="page-heading">
+                <p>Daily Record</p>
+                <h2 id="logs-title">Logs</h2>
+            </div>
+            <div class="toolbar">
+                <button type="button" data-prompt="Let me log today's entry">Log today</button>
+                <button type="button" id="refresh-logs">Refresh</button>
+            </div>
+            <div class="panel-list" id="logs-list">
+                <div class="empty-state">Loading recent logs...</div>
+            </div>
+        </section>
+
+        <section class="view content-view" id="view-insights" aria-labelledby="insights-title">
+            <div class="page-heading">
+                <p>Trends</p>
+                <h2 id="insights-title">Insights</h2>
+            </div>
+            <div class="metric-grid" id="metric-grid">
+                <article class="metric-card">
+                    <span>Avg sleep</span>
+                    <strong id="avg-sleep">--</strong>
+                </article>
+                <article class="metric-card">
+                    <span>Avg energy</span>
+                    <strong id="avg-energy">--</strong>
+                </article>
+                <article class="metric-card">
+                    <span>Exercise days</span>
+                    <strong id="exercise-days">--</strong>
+                </article>
+                <article class="metric-card">
+                    <span>Top mood</span>
+                    <strong id="top-mood">--</strong>
+                </article>
+            </div>
+            <div class="toolbar">
+                <button type="button" data-prompt="Generate my weekly review">Generate weekly review</button>
+                <button type="button" data-prompt="How has my week been so far?">Ask agent</button>
+            </div>
+            <article class="insight-panel" id="latest-insight">
+                <h3>Latest signal</h3>
+                <p>Loading summary...</p>
+            </article>
+        </section>
+
+        <section class="view content-view" id="view-settings" aria-labelledby="settings-title">
+            <div class="page-heading">
+                <p>Runtime</p>
+                <h2 id="settings-title">Settings</h2>
+            </div>
+            <div class="settings-grid">
+                <article class="settings-card">
+                    <h3>Agent status</h3>
+                    <p id="agent-status">Checking health...</p>
+                    <span class="status-pill" id="status-pill">Checking</span>
+                </article>
+                <article class="settings-card">
+                    <h3>Demo mode</h3>
+                    <p>Public chat uses the configured demo user. Admin-only direct log APIs remain protected.</p>
+                    <span class="status-pill good">Enabled</span>
+                </article>
+                <article class="settings-card">
+                    <h3>Database</h3>
+                    <p>LifeLog data is stored in MongoDB Atlas through the app and your agent's MCP tools.</p>
+                    <span class="status-pill" id="db-pill">Checking</span>
+                </article>
+            </div>
+        </section>
+
+        <section class="view content-view" id="view-help" aria-labelledby="help-title">
+            <div class="page-heading">
+                <p>Guide</p>
+                <h2 id="help-title">Help</h2>
+            </div>
+            <div class="help-grid">
+                <article class="help-card">
+                    <h3>Log your day</h3>
+                    <p>Tell the agent about sleep, mood, energy, exercise, water, or notes. It will ask you to confirm before saving.</p>
+                </article>
+                <article class="help-card">
+                    <h3>Review trends</h3>
+                    <p>Ask about your week, sleep average, exercise streaks, or mood patterns.</p>
+                </article>
+                <article class="help-card">
+                    <h3>Weekly review</h3>
+                    <p>Use the weekly review action to generate a concise report from your recent logs.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Mobile navigation">
+        <button type="button" data-view-button="logs">
+            <span>▤</span>
+            <strong>Logs</strong>
+        </button>
+        <button class="active" type="button" data-view-button="chat">
+            <span>▱</span>
+            <strong>Chat</strong>
+        </button>
+        <button type="button" data-view-button="insights">
+            <span>▥</span>
+            <strong>Insights</strong>
+        </button>
+    </nav>
 </body>
 </html>
