@@ -17,6 +17,7 @@ const changeUserButton = document.getElementById("change-user-button");
 const USER_ID_KEY = "lifelog_user_id";
 const USER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
 let appInitialized = false;
+let welcomeMessageShown = false;
 
 const views = {
     chat: document.getElementById("view-chat"),
@@ -66,15 +67,23 @@ function hideOnboarding() {
 }
 
 function initializeApp() {
-    if (!getUserId()) {
+    const userId = getUserId();
+    if (!userId) {
         showOnboarding();
         return;
     }
 
+    showWelcomeMessage(userId);
     updateIdentitySettings();
     checkHealth();
     loadInsights();
     appInitialized = true;
+}
+
+function showWelcomeMessage(userId) {
+    if (welcomeMessageShown) return;
+    appendMessage(`Welcome back, ${userId}! How can I help you today?`, "agent");
+    welcomeMessageShown = true;
 }
 
 function updateIdentitySettings() {
@@ -133,7 +142,6 @@ if (onboardingForm) {
         localStorage.setItem(USER_ID_KEY, value);
         if (onboardingError) onboardingError.textContent = "";
         hideOnboarding();
-        appendMessage(`Welcome back, ${value}! How can I help you today?`, "agent");
         initializeApp();
     });
 }
@@ -141,6 +149,7 @@ if (onboardingForm) {
 if (changeUserButton) {
     changeUserButton.addEventListener("click", () => {
         localStorage.removeItem(USER_ID_KEY);
+        welcomeMessageShown = false;
         updateIdentitySettings();
         showOnboarding();
     });
