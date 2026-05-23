@@ -94,12 +94,12 @@ def save_insight(user_id, week, data):
     )
 
 def aggregate_logs(user_id, days=7):
-    logs = get_logs(user_id, days=days, limit=MAX_INSIGHT_LOGS)
+    logs = _recent_logs_for_insights(user_id, days)
     if not logs:
         return {"avg_sleep": 0, "avg_energy": 0, "exercise_days": 0, "mood_frequency": {}}
 
-    sleep_values = [_number_value(log.get("sleep_hours")) for log in logs]
-    energy_values = [_number_value(log.get("energy")) for log in logs]
+    sleep_values = [_number_value(_first_present(log, "sleep_hours", "sleep", "hours_slept")) for log in logs]
+    energy_values = [_number_value(_first_present(log, "energy", "energy_level")) for log in logs]
     sleep_values = [value for value in sleep_values if value is not None]
     energy_values = [value for value in energy_values if value is not None]
     moods = [log.get("mood") for log in logs]
@@ -111,15 +111,49 @@ def aggregate_logs(user_id, days=7):
     return {
         "avg_sleep": _average(sleep_values),
         "avg_energy": _average(energy_values),
-        "exercise_days": sum(1 for log in logs if log.get("exercise") is True),
+        "exercise_days": sum(1 for log in logs if _truthy_value(log.get("exercise"))),
         "mood_frequency": mood_freq,
     }
+
+def get_insight_logs(user_id, days=7, limit=MAX_INSIGHT_LOGS):
+    return _recent_logs_for_insights(user_id, days)[:limit]
+
+def _recent_logs_for_insights(user_id, days):
+    logs = get_logs(user_id, days=None, limit=MAX_INSIGHT_LOGS)
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    dated_logs = []
+    undated_logs = []
+
+    for log in logs:
+        parsed = _log_sort_key(log)
+        if parsed == datetime.min:
+            undated_logs.append(log)
+        elif parsed >= cutoff:
+            dated_logs.append(log)
+
+    return dated_logs or undated_logs
+
+def _first_present(log, *keys):
+    for key in keys:
+        value = log.get(key)
+        if value is not None:
+            return value
+    return None
 
 def _number_value(value):
     try:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+def _truthy_value(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "yes", "y", "1", "done"}
+    if isinstance(value, (int, float)):
+        return value == 1
+    return False
 
 def _average(values):
     if not values:
