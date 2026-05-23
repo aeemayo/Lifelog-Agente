@@ -1,4 +1,5 @@
 import hmac
+import re
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlparse
@@ -7,6 +8,7 @@ from flask import g, jsonify, request
 
 
 _rate_buckets = defaultdict(deque)
+USER_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
 
 
 def init_security(app):
@@ -20,7 +22,7 @@ def init_security(app):
         if origin_error:
             return origin_error
 
-        g.current_user_id = app.config["DEFAULT_USER_ID"]
+        g.current_user_id = _resolve_public_user_id(app)
 
         if _is_admin_route():
             auth_error = _require_admin_basic_auth(app)
@@ -52,6 +54,22 @@ def init_security(app):
 
 def _is_admin_route():
     return request.path == "/logs" or request.path.startswith("/logs/")
+
+
+def _resolve_public_user_id(app):
+    user_id = None
+
+    if request.path == "/chat" and request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if isinstance(data, dict):
+            user_id = data.get("user_id")
+    elif request.path in ("/api/logs", "/api/insights") and request.method == "GET":
+        user_id = request.args.get("user_id")
+
+    if isinstance(user_id, str) and USER_ID_PATTERN.fullmatch(user_id):
+        return user_id
+
+    return app.config["DEFAULT_USER_ID"]
 
 
 def _require_admin_basic_auth(app):

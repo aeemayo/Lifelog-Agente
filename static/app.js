@@ -7,6 +7,16 @@ const refreshLogsButton = document.getElementById("refresh-logs");
 const statusPill = document.getElementById("status-pill");
 const dbPill = document.getElementById("db-pill");
 const agentStatus = document.getElementById("agent-status");
+const onboardingOverlay = document.getElementById("onboarding-overlay");
+const onboardingForm = document.getElementById("onboarding-form");
+const userIdInput = document.getElementById("user-id-input");
+const onboardingError = document.getElementById("onboarding-error");
+const currentUserId = document.getElementById("current-user-id");
+const changeUserButton = document.getElementById("change-user-button");
+
+const USER_ID_KEY = "lifelog_user_id";
+const USER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
+let appInitialized = false;
 
 const views = {
     chat: document.getElementById("view-chat"),
@@ -28,6 +38,49 @@ function setPill(pill, text, isGood) {
     pill.classList.toggle("bad", !isGood);
 }
 
+function getUserId() {
+    const value = localStorage.getItem(USER_ID_KEY);
+    if (!value) return null;
+    const trimmed = value.trim();
+    return isValidUserId(trimmed) ? trimmed : null;
+}
+
+function isValidUserId(value) {
+    return USER_ID_PATTERN.test(value);
+}
+
+function showOnboarding() {
+    if (!onboardingOverlay) return;
+    onboardingOverlay.classList.add("visible");
+    onboardingOverlay.setAttribute("aria-hidden", "false");
+    if (userIdInput) {
+        userIdInput.value = getUserId() || "";
+        userIdInput.focus();
+    }
+}
+
+function hideOnboarding() {
+    if (!onboardingOverlay) return;
+    onboardingOverlay.classList.remove("visible");
+    onboardingOverlay.setAttribute("aria-hidden", "true");
+}
+
+function initializeApp() {
+    if (!getUserId()) {
+        showOnboarding();
+        return;
+    }
+
+    updateIdentitySettings();
+    checkHealth();
+    loadInsights();
+    appInitialized = true;
+}
+
+function updateIdentitySettings() {
+    if (currentUserId) currentUserId.textContent = getUserId() || "Not set";
+}
+
 function activateView(name) {
     const next = views[name] ? name : "chat";
 
@@ -41,7 +94,10 @@ function activateView(name) {
 
     if (next === "logs") loadLogs();
     if (next === "insights") loadInsights();
-    if (next === "settings") checkHealth();
+    if (next === "settings") {
+        updateIdentitySettings();
+        checkHealth();
+    }
     if (next === "chat") messageInput.focus();
 }
 
@@ -59,6 +115,35 @@ document.querySelectorAll("[data-prompt]").forEach((button) => {
 
 if (refreshLogsButton) {
     refreshLogsButton.addEventListener("click", loadLogs);
+}
+
+if (onboardingForm) {
+    onboardingForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const value = (userIdInput ? userIdInput.value : "").trim();
+
+        if (!isValidUserId(value)) {
+            if (onboardingError) {
+                onboardingError.textContent = "Use 1-32 letters, numbers, underscores, or hyphens.";
+            }
+            if (userIdInput) userIdInput.focus();
+            return;
+        }
+
+        localStorage.setItem(USER_ID_KEY, value);
+        if (onboardingError) onboardingError.textContent = "";
+        hideOnboarding();
+        appendMessage(`Welcome back, ${value}! How can I help you today?`, "agent");
+        initializeApp();
+    });
+}
+
+if (changeUserButton) {
+    changeUserButton.addEventListener("click", () => {
+        localStorage.removeItem(USER_ID_KEY);
+        updateIdentitySettings();
+        showOnboarding();
+    });
 }
 
 async function checkHealth() {
@@ -115,6 +200,12 @@ function scrollToBottom() {
 
 chatForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const userId = getUserId();
+    if (!userId) {
+        showOnboarding();
+        return;
+    }
+
     const text = messageInput.value.trim();
     if (!text) return;
 
@@ -127,7 +218,7 @@ chatForm.addEventListener("submit", async (event) => {
         const response = await fetch("/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: text }),
+            body: JSON.stringify({ message: text, user_id: userId }),
         });
 
         const data = await response.json();
@@ -148,10 +239,16 @@ chatForm.addEventListener("submit", async (event) => {
 
 async function loadLogs() {
     if (!logsList) return;
+    const userId = getUserId();
+    if (!userId) {
+        showOnboarding();
+        return;
+    }
+
     logsList.innerHTML = '<div class="empty-state">Loading recent logs...</div>';
 
     try {
-        const response = await fetch("/api/logs?limit=50");
+        const response = await fetch(`/api/logs?limit=50&user_id=${encodeURIComponent(userId)}`);
         const data = await response.json();
 
         if (!response.ok) {
@@ -204,8 +301,14 @@ function renderLogCard(log) {
 }
 
 async function loadInsights() {
+    const userId = getUserId();
+    if (!userId) {
+        showOnboarding();
+        return;
+    }
+
     try {
-        const response = await fetch("/api/insights?days=7");
+        const response = await fetch(`/api/insights?days=7&user_id=${encodeURIComponent(userId)}`);
         const data = await response.json();
 
         if (!response.ok) {
@@ -276,5 +379,9 @@ function escapeHtml(value) {
         .replaceAll("'", "&#039;");
 }
 
-checkHealth();
-loadInsights();
+if (getUserId()) {
+    hideOnboarding();
+    initializeApp();
+} else {
+    showOnboarding();
+}

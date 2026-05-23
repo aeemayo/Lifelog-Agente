@@ -161,6 +161,11 @@
                     <p>LifeLog data is stored in MongoDB Atlas through the app and your agent's MCP tools.</p>
                     <span class="status-pill" id="db-pill">Checking</span>
                 </article>
+                <article class="settings-card identity-card">
+                    <h3>Your identity</h3>
+                    <p>Current username: <strong id="current-user-id">Not set</strong></p>
+                    <button class="small-action" type="button" id="change-user-button">Change</button>
+                </article>
             </div>
         </section>
 
@@ -200,5 +205,20 @@
             <strong>Insights</strong>
         </button>
     </nav>
+
+    <div class="onboarding-overlay" id="onboarding-overlay" aria-hidden="true">
+        <section class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+            <div class="onboarding-brand">
+                <h2 id="onboarding-title">LifeLog Agent</h2>
+                <p>Your Digital Zen Companion</p>
+            </div>
+            <form id="onboarding-form" novalidate>
+                <label for="user-id-input">Your name or nickname</label>
+                <input id="user-id-input" name="user_id" type="text" placeholder="e.g. aeem" maxlength="32" autocomplete="username">
+                <p class="onboarding-error" id="onboarding-error" aria-live="polite"></p>
+                <button type="submit">Get started</button>
+            </form>
+        </section>
+    </div>
 </body>
 </html>
