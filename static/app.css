@@ -185,27 +185,6 @@ button {
     display: none;
 }
 
-.date-separator {
-    max-width: 760px;
-    margin: 0 auto 56px;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 24px;
-}
-
-.date-separator span {
-    height: 1px;
-    background: rgba(218, 226, 253, 0.06);
-}
-
-.date-separator strong {
-    color: var(--faint);
-    font-size: 12px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
 .message-row {
     max-width: 760px;
     margin: 0 auto 34px;
@@ -734,10 +713,6 @@ button {
 }
 
 @media (max-width: 620px) {
-    .date-separator {
-        margin-bottom: 34px;
-    }
-
     .message {
         max-width: 94%;
     }
