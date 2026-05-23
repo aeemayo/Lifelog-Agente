@@ -1,5 +1,7 @@
 import json
 from collections import OrderedDict
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
 from app.config import (
@@ -19,6 +21,7 @@ except ImportError:
     GoogleAuthRequest = None
 
 _CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+_APP_TIMEZONE = "Africa/Lagos"
 _vertex_sessions = OrderedDict()
 
 
@@ -86,18 +89,37 @@ def _google_headers():
 
 
 def _vertex_payload(user_id, message, session_id):
+    today = _current_date_context()
     return {
         "class_method": "stream_query",
         "input": {
-            "message": message,
+            "message": _message_with_date_context(message, today),
             "user_id": user_id,
             "session_id": session_id,
+            "current_date": today,
+            "current_year": today[:4],
+            "timezone": _APP_TIMEZONE,
         },
     }
 
 
+def _message_with_date_context(message, today):
+    return (
+        "Runtime context for LifeLog Agent. Do not save this context as user notes. "
+        f"Today is {today}. The current year is {today[:4]}. "
+        f"The user's timezone is {_APP_TIMEZONE}. "
+        "When the user says today, use this exact date. "
+        "Never use 2024 unless the user explicitly gives a 2024 date.\n\n"
+        f"User message:\n{message}"
+    )
+
+
+def _current_date_context():
+    return datetime.now(ZoneInfo(_APP_TIMEZONE)).strftime("%Y-%m-%d")
+
+
 def _vertex_session_for(user_id, browser_session_id, headers):
-    cache_key = (user_id, browser_session_id)
+    cache_key = (user_id, browser_session_id, _current_date_context())
     if cache_key in _vertex_sessions:
         session_id = _vertex_sessions.pop(cache_key)
         _vertex_sessions[cache_key] = session_id

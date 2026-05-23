@@ -283,7 +283,7 @@ function renderLogCard(log) {
 
     const header = document.createElement("header");
     const title = document.createElement("h3");
-    title.textContent = formatDate(log.date || log.created_at);
+    title.textContent = formatDate(displayDateValue(log));
     const mood = document.createElement("span");
     mood.className = "status-pill";
     mood.textContent = log.mood || "neutral";
@@ -335,7 +335,7 @@ async function loadInsights() {
         if (panel) {
             const latest = data.latest_log;
             const copy = latest
-                ? `Latest log: ${formatDate(latest.date || latest.created_at)} with ${latest.mood || "neutral"} mood and ${displayNumber(latest.energy, "/10")} energy.`
+                ? `Latest log: ${formatDate(displayDateValue(latest))} with ${latest.mood || "neutral"} mood and ${displayNumber(latest.energy, "/10")} energy.`
                 : "No recent logs yet. Use the chat to create your first entry.";
             panel.querySelector("p").textContent = copy;
         }
@@ -365,6 +365,22 @@ function topMood(frequency) {
     if (!frequency || Object.keys(frequency).length === 0) return "--";
     return Object.entries(frequency)
         .sort((a, b) => b[1] - a[1])[0][0];
+}
+
+function displayDateValue(log) {
+    const loggedDate = parseDateValue(log.date);
+    const createdAt = parseDateValue(log.created_at);
+    const currentYear = new Date().getFullYear();
+
+    if (loggedDate && loggedDate.getFullYear() === currentYear) return log.date;
+    if (createdAt && createdAt.getFullYear() === currentYear) return log.created_at;
+    return log.date || log.created_at;
+}
+
+function parseDateValue(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function formatDate(value) {
