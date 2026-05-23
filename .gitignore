@@ -4,3 +4,4 @@ __pycache__/
 *.py[cod]
 *-*.json
 service-account*.json
+deploy.sh
