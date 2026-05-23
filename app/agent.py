@@ -96,9 +96,6 @@ def _vertex_payload(user_id, message, session_id):
             "message": _message_with_date_context(message, today),
             "user_id": user_id,
             "session_id": session_id,
-            "current_date": today,
-            "current_year": today[:4],
-            "timezone": _APP_TIMEZONE,
         },
     }
 
