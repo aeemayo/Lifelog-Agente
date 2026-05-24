@@ -39,10 +39,6 @@ You chat with the agent in the browser. It figures out what you mean ("log today
 - "How has my week been so far?"
 - "Generate my weekly review."
 
-## MongoDB MCP
-
-For the hackathon partner path using MongoDB MCP, see [docs/MONGODB_MCP.md](docs/MONGODB_MCP.md).
-
 ## License
 
 MIT
