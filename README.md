@@ -1,38 +1,47 @@
 # LifeLog Agent
 
-A personal health and productivity coach that logs daily entries, analyses trends, and generates weekly reviews using MongoDB Atlas. Built for the Google Cloud Rapid Agent Hackathon (MongoDB partner track).
+A personal health & productivity coach you talk to in a chat UI. It logs your daily entries to MongoDB Atlas, spots trends, and generates weekly reviews — all powered by a Gemini agent on Vertex AI.
 
-## Setup Instructions
+Built for the [Google Cloud Rapid Agent Hackathon](https://googlecloudrapidhackathon.devpost.com/) (MongoDB partner track).
 
-1. **Clone the repository** (if not already done).
-2. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-3. **Configure Environment**:
-   - Copy `.env.example` to `.env`
-   - Fill in your MongoDB Atlas connection string (M0 free tier, database `lifelog_db`).
-   - Fill in your Vertex Agent Engine query URL and Google service-account credentials.
-4. **Seed the Database**:
-   ```bash
-   python scripts/seed.py
-   ```
-5. **Run the Application**:
-   ```bash
-   python run.py
-   ```
-6. **Open** `http://localhost:5000` in your browser.
+## Quick start (local)
 
-## Example Prompts
+```bash
+cp .env.example .env          # fill in your Atlas URI, Vertex endpoint, and GCP creds
+pip install -r requirements.txt
+python scripts/seed.py         # optional — pre-populate some demo logs
+python run.py                  # opens on http://localhost:5000
+```
 
-Try these in the chat UI once the app is running:
+## Deploy to Cloud Run
+
+Everything is scripted — just set your GCP project ID in `deploy.sh` and run it:
+
+```bash
+bash deploy.sh
+```
+
+The script handles Artifact Registry, Secret Manager, image build, deploy, and IAM bindings. Make sure your Atlas cluster allows Cloud Run's egress IPs (or `0.0.0.0/0` for testing).
+
+## How it works
+
+| Layer | What it does |
+|---|---|
+| **Flask app** | Serves the chat UI, validates input, manages sessions |
+| **Vertex AI Agent Engine** | Gemini-based agent that interprets natural language and calls tools |
+| **MongoDB Atlas** | Stores daily logs, goals, and cached insights |
+
+You chat with the agent in the browser. It figures out what you mean ("log today: slept 7 hrs, feeling happy, went for a run") and writes structured entries to Mongo. Ask it "how was my week?" and it pulls your data and summarises it.
+
+## Example prompts
+
 - "Let me log today's entry."
 - "How has my week been so far?"
 - "Generate my weekly review."
 
 ## MongoDB MCP
 
-For the hackathon partner path using MongoDB MCP on Cloud Run, see [docs/MONGODB_MCP.md](docs/MONGODB_MCP.md).
+For the hackathon partner path using MongoDB MCP, see [docs/MONGODB_MCP.md](docs/MONGODB_MCP.md).
 
 ## License
 
