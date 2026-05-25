@@ -93,20 +93,24 @@ def _vertex_payload(user_id, message, session_id):
     return {
         "class_method": "stream_query",
         "input": {
-            "message": _message_with_date_context(message, today),
+            "message": _message_with_date_context(user_id, message, today),
             "user_id": user_id,
             "session_id": session_id,
         },
     }
 
 
-def _message_with_date_context(message, today):
+def _message_with_date_context(user_id, message, today):
     return (
         "Runtime context for LifeLog Agent. Do not save this context as user notes. "
         f"Today is {today}. The current year is {today[:4]}. "
         f"The user's timezone is {_APP_TIMEZONE}. "
         "When the user says today, use this exact date. "
         "Never use 2024 unless the user explicitly gives a 2024 date.\n\n"
+        f"IMPORTANT: The current user's ID is \"{user_id}\". "
+        "You MUST only query, return, and modify data belonging to this exact user_id. "
+        "Never return or reference data from other users. "
+        "If this user has no logs, tell them they have no entries yet.\n\n"
         f"User message:\n{message}"
     )
 

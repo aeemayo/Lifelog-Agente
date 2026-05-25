@@ -22,7 +22,10 @@ def init_security(app):
         if origin_error:
             return origin_error
 
-        g.current_user_id = _resolve_public_user_id(app)
+        g.current_user_id = _resolve_public_user_id()
+
+        if _requires_user_id() and not g.current_user_id:
+            return jsonify({"error": "A valid user_id is required"}), 400
 
         if _is_admin_route():
             auth_error = _require_admin_basic_auth(app)
@@ -56,7 +59,15 @@ def _is_admin_route():
     return request.path == "/logs" or request.path.startswith("/logs/")
 
 
-def _resolve_public_user_id(app):
+def _requires_user_id():
+    if request.path == "/chat" and request.method == "POST":
+        return True
+    if request.path in ("/api/logs", "/api/insights") and request.method == "GET":
+        return True
+    return False
+
+
+def _resolve_public_user_id():
     user_id = None
 
     if request.path == "/chat" and request.method == "POST":
@@ -69,7 +80,7 @@ def _resolve_public_user_id(app):
     if isinstance(user_id, str) and USER_ID_PATTERN.fullmatch(user_id):
         return user_id
 
-    return app.config["DEFAULT_USER_ID"]
+    return None
 
 
 def _require_admin_basic_auth(app):
