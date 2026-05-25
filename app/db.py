@@ -1,6 +1,6 @@
-from pymongo import MongoClient
-from datetime import datetime, timedelta
-from app.config import MONGODB_DB_NAME, MONGODB_URI
+from pymongo import MongoClient, DESCENDING
+from datetime import datetime, timedelta, timezone
+from app.config import MONGODB_DB_NAME, MONGODB_URI, MAX_LOGS_PER_USER_PER_DAY
 
 try:
     import certifi
@@ -9,6 +9,9 @@ except ImportError:
 
 _client = None
 MAX_INSIGHT_LOGS = 500
+
+# MEDIUM-05: Projection that strips both _id and user_id from responses
+_PUBLIC_PROJECTION = {"_id": 0, "user_id": 0}
 
 def get_db():
     global _client
@@ -21,12 +24,33 @@ def get_db():
         _client = MongoClient(MONGODB_URI, **options)
     return _client[MONGODB_DB_NAME]
 
+# MEDIUM-03: Create compound indexes for query performance
+def ensure_indexes():
+    try:
+        db = get_db()
+        db.logs.create_index([("user_id", 1), ("created_at", DESCENDING)], background=True)
+        db.logs.create_index([("user_id", 1), ("date", DESCENDING)], background=True)
+        db.insights.create_index([("user_id", 1), ("week", 1)], background=True, unique=True)
+        db.goals.create_index([("user_id", 1)], background=True)
+    except Exception as e:
+        print(f"Warning: could not ensure MongoDB indexes: {e}")
+
 def insert_log(user_id, log_data):
     db = get_db()
+
+    # MEDIUM-04: Enforce per-user daily write limit
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_count = db.logs.count_documents({"user_id": user_id, "date": today_str})
+    if today_count >= MAX_LOGS_PER_USER_PER_DAY:
+        raise ValueError(
+            f"Daily log limit reached ({MAX_LOGS_PER_USER_PER_DAY} per day). "
+            "Try again tomorrow."
+        )
+
     document = dict(log_data)
     document["user_id"] = user_id
     if "created_at" not in document:
-        document["created_at"] = datetime.utcnow()
+        document["created_at"] = datetime.now(timezone.utc)
     if "date" not in document:
         document["date"] = document["created_at"].strftime("%Y-%m-%d")
     result = db.logs.insert_one(document)
@@ -36,7 +60,7 @@ def get_logs(user_id, days=7, limit=50):
     db = get_db()
     query = {"user_id": user_id}
     if days is not None:
-        cutoff_date = datetime.utcnow() - timedelta(days=days)
+        cutoff_date = datetime.now(timezone.utc) - timedelta(days=days)
         cutoff_day = cutoff_date.strftime("%Y-%m-%d")
         cutoff_iso = cutoff_date.isoformat()
         query["$or"] = [
@@ -44,7 +68,7 @@ def get_logs(user_id, days=7, limit=50):
             {"created_at": {"$gte": cutoff_date}},
             {"created_at": {"$gte": cutoff_iso}},
         ]
-    logs = list(db.logs.find(query, {"_id": 0}))
+    logs = list(db.logs.find(query, _PUBLIC_PROJECTION))
     logs.sort(key=_log_sort_key, reverse=True)
     return logs[:limit]
 
@@ -74,18 +98,18 @@ def _parse_sort_datetime(value):
 
 def get_goals(user_id):
     db = get_db()
-    return list(db.goals.find({"user_id": user_id}, {"_id": 0}))
+    return list(db.goals.find({"user_id": user_id}, _PUBLIC_PROJECTION))
 
 def get_cached_insight(user_id, week):
     db = get_db()
-    return db.insights.find_one({"user_id": user_id, "week": week}, {"_id": 0})
+    return db.insights.find_one({"user_id": user_id, "week": week}, _PUBLIC_PROJECTION)
 
 def save_insight(user_id, week, data):
     db = get_db()
     document = dict(data)
     document["user_id"] = user_id
     document["week"] = week
-    document["generated_at"] = datetime.utcnow()
+    document["generated_at"] = datetime.now(timezone.utc)
     
     db.insights.update_one(
         {"user_id": user_id, "week": week},
@@ -120,7 +144,7 @@ def get_insight_logs(user_id, days=7, limit=MAX_INSIGHT_LOGS):
 
 def _recent_logs_for_insights(user_id, days):
     logs = get_logs(user_id, days=None, limit=MAX_INSIGHT_LOGS)
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
     dated_logs = []
     undated_logs = []
 

@@ -1,6 +1,6 @@
 from flask import current_app as app
 from flask import g, request, jsonify, send_from_directory, session
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from secrets import token_urlsafe
 from app.agent import send_message
 from app.db import aggregate_logs, get_insight_logs, get_logs, get_db, insert_log
@@ -137,7 +137,7 @@ def _validate_log_payload(data):
             return None, "created_at must be an ISO timestamp"
         if created_at.tzinfo is not None:
             created_at = created_at.astimezone().replace(tzinfo=None)
-        if created_at > datetime.utcnow() + timedelta(minutes=5):
+        if created_at > datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5):
             return None, "created_at cannot be in the future"
         log_data["created_at"] = created_at
 
@@ -178,7 +178,8 @@ def chat():
 
     session_id = _server_session_id()
     response_text = send_message(_current_user_id(), message, session_id)
-    return jsonify({"response": response_text, "session_id": session_id})
+    # LOW-01: Do not expose session_id in the response body
+    return jsonify({"response": response_text})
 
 @app.route("/logs", methods=["GET", "POST"])
 def logs():
@@ -195,6 +196,9 @@ def logs():
 
         try:
             inserted_id = insert_log(user_id, log_data)
+        except ValueError as e:
+            # MEDIUM-04: Daily per-user log limit exceeded
+            return jsonify({"error": str(e)}), 429
         except Exception:
             app.logger.warning("Log insert failed")
             return jsonify({"error": "Log storage is unavailable"}), 503
