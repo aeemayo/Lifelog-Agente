@@ -219,15 +219,12 @@ button {
     padding: 17px 20px;
     border-radius: 15px;
     line-height: 1.55;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
 .agent-message {
     color: var(--text);
     background: rgba(74, 222, 128, 0.11);
-    border-left: 4px solid var(--primary-strong);
-    border-top-left-radius: 0;
 }
 
 .user-row {
@@ -338,7 +335,6 @@ button {
     padding: 15px 18px;
     border-radius: 14px;
     background: rgba(74, 222, 128, 0.11);
-    border-left: 4px solid var(--primary-strong);
 }
 
 .typing-indicator.visible {

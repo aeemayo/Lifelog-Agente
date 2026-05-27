@@ -175,6 +175,17 @@ async function checkHealth() {
     }
 }
 
+function renderMarkdown(text) {
+    let html = escapeHtml(text);
+    // Convert **bold** to <strong>
+    html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    // Convert *italic* to <em>
+    html = html.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, "<em>$1</em>");
+    // Convert newlines to <br>
+    html = html.replace(/\n/g, "<br>");
+    return html;
+}
+
 function appendMessage(text, type) {
     const row = document.createElement("div");
     row.className = `message-row ${type === "user" ? "user-row" : "agent-row"}`;
@@ -196,7 +207,7 @@ function appendMessage(text, type) {
 
     const div = document.createElement("div");
     div.className = `message ${type === "user" ? "user-message" : "agent-message"}`;
-    div.textContent = text;
+    div.innerHTML = renderMarkdown(text);
     row.appendChild(div);
 
     chatWindow.insertBefore(row, typingIndicator);
